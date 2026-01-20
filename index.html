@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Upscaler Pro - ブラウザ完結型高画質化ツール</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #e2e8f0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            overflow-x: hidden;
+        }
+        .canvas-container {
+            background-image: 
+                linear-gradient(45deg, #1e293b 25%, transparent 25%), 
+                linear-gradient(-45deg, #1e293b 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #1e293b 75%), 
+                linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        
+        /* Slider Styles */
+        .slider-handle {
+            position: absolute; top: 0; bottom: 0; width: 4px;
+            background: #38bdf8; cursor: col-resize; z-index: 20;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+        }
+        .slider-button {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 36px; height: 36px;
+            background: #38bdf8; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: #0f172a; box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            border: 2px solid #fff;
+        }
+        input[type="range"] { accent-color: #38bdf8; }
+
+        /* Crop Tool Styles */
+        .crop-container-wrapper {
+            position: relative;
+            display: inline-block;
+            line-height: 0;
+            max-width: 100%;
+        }
+        .crop-box {
+            position: absolute;
+            border: 2px solid #38bdf8;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6); 
+            cursor: move;
+            z-index: 10;
+            touch-action: none; 
+        }
+        .crop-handle {
+            position: absolute;
+            width: 24px; height: 24px;
+            background: #38bdf8;
+            border: 2px solid #fff;
+            border-radius: 50%;
+            z-index: 20;
+            touch-action: none;
+        }
+        .crop-grid {
+            width: 100%; height: 100%;
+            position: absolute; top: 0; left: 0;
+            pointer-events: none;
+            opacity: 0.3;
+        }
+        .crop-grid::before {
+            content: ''; position: absolute;
+            top: 33.33%; left: 0; width: 100%; height: 1px; background: #fff;
+            box-shadow: 0 33.33% 0 0 #fff;
+        }
+        .crop-grid::after {
+            content: ''; position: absolute;
+            top: 0; left: 33.33%; width: 1px; height: 100%; background: #fff;
+            box-shadow: 33.33% 0 0 0 #fff;
+        }
+        .handle-nw { top: -12px; left: -12px; cursor: nw-resize; }
+        .handle-ne { top: -12px; right: -12px; cursor: ne-resize; }
+        .handle-sw { bottom: -12px; left: -12px; cursor: sw-resize; }
+        .handle-se { bottom: -12px; right: -12px; cursor: se-resize; }
+        .handle-n { top: -12px; left: 50%; margin-left: -12px; cursor: n-resize; }
+        .handle-s { bottom: -12px; left: 50%; margin-left: -12px; cursor: s-resize; }
+        .handle-w { top: 50%; left: -12px; margin-top: -12px; cursor: w-resize; }
+        .handle-e { top: 50%; right: -12px; margin-top: -12px; cursor: e-resize; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-slate-900 border-b border-slate-800 p-4 sticky top-0 z-50 shadow-md">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <div class="bg-gradient-to-br from-sky-500 to-blue-600 p-1.5 rounded-lg shadow-lg shadow-sky-500/20">
+                    <i data-lucide="zap" class="text-white w-5 h-5"></i>
+                </div>
+                <h1 class="text-xl font-bold text-slate-100 tracking-tight">Super Upscaler <span class="text-sky-400">Pro</span></h1>
+            </div>
+            <button id="resetBtn" class="text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-3 py-1.5 rounded-full transition-all hidden border border-slate-700">
+                <i data-lucide="refresh-cw" class="inline w-3 h-3 mr-1.5"></i> 新しい画像
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow p-4 md:p-6 flex flex-col items-center justify-center">
+
+        <!-- Upload Zone -->
+        <div id="uploadZone" class="w-full max-w-3xl border-2 border-dashed border-slate-700 rounded-3xl p-16 text-center hover:border-sky-500 hover:bg-slate-800/30 transition-all cursor-pointer group shadow-2xl shadow-black/20">
+            <input type="file" id="fileInput" class="hidden" accept="image/*">
+            <div class="mb-6 inline-flex items-center justify-center w-20 h-20 rounded-full bg-slate-800 group-hover:bg-sky-500/10 group-hover:scale-110 text-sky-500 transition-all duration-300">
+                <i data-lucide="image-plus" class="w-10 h-10"></i>
+            </div>
+            <h2 class="text-2xl font-bold mb-3 text-white">画像をここにドロップ</h2>
+            <p class="text-slate-400 text-base mb-6">鮮明に拡大したい画像を選択してください</p>
+            <div class="flex justify-center gap-4 text-xs text-slate-500 font-mono">
+                <span class="bg-slate-800 px-3 py-1 rounded-full">JPG</span>
+                <span class="bg-slate-800 px-3 py-1 rounded-full">PNG</span>
+                <span class="bg-slate-800 px-3 py-1 rounded-full">WEBP</span>
+            </div>
+        </div>
+
+        <!-- Editor Interface -->
+        <div id="editorInterface" class="w-full max-w-7xl hidden flex-col lg:flex-row gap-6">
+            
+            <!-- Sidebar -->
+            <div class="w-full lg:w-80 flex-shrink-0 space-y-4">
+                
+                <!-- Tools Panel (Crop) -->
+                <div class="bg-slate-800 rounded-xl p-4 border border-slate-700 shadow-lg">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">編集ツール</h3>
+                    <button id="startCropBtn" class="w-full bg-slate-700 hover:bg-slate-600 text-white text-sm font-medium py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors border border-slate-600 hover:border-sky-500">
+                        <i data-lucide="crop" class="w-4 h-4 text-sky-400"></i>
+                        トリミング（切り抜き）
+                    </button>
+                    <!-- Crop Actions -->
+                    <div id="cropActions" class="hidden space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button id="applyCropBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2 rounded-lg flex items-center justify-center gap-1">
+                                <i data-lucide="check" class="w-3 h-3"></i> 適用
+                            </button>
+                            <button id="cancelCropBtn" class="bg-slate-600 hover:bg-slate-500 text-white text-xs font-bold py-2 rounded-lg flex items-center justify-center gap-1">
+                                <i data-lucide="x" class="w-3 h-3"></i> キャンセル
+                            </button>
+                        </div>
+                        <p class="text-[10px] text-sky-400 text-center animate-pulse">
+                            枠を動かして範囲を決めてください
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Info Card -->
+                <div id="imageStatusCard" class="bg-slate-800/80 rounded-xl p-4 border border-slate-700 shadow-lg">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">画像ステータス</h3>
+                    <div id="resolutionBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-700 text-slate-300 text-sm font-medium w-full mb-3">
+                        <i data-lucide="info" class="w-4 h-4"></i>
+                        <span id="resolutionText">解析中...</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs text-slate-400 font-mono bg-slate-900/50 p-2 rounded">
+                        <span>Before</span>
+                        <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                        <span>After</span>
+                    </div>
+                    <div class="flex items-center justify-between text-sm font-bold text-white font-mono mt-1 px-2">
+                        <span id="resBefore">-</span>
+                        <span id="resAfter" class="text-sky-400">-</span>
+                    </div>
+                </div>
+
+                <!-- Settings -->
+                <div class="bg-slate-800 rounded-xl p-6 shadow-lg border border-slate-700">
+                    <h3 class="font-bold text-lg mb-5 flex items-center gap-2 text-white">
+                        <i data-lucide="sliders" class="w-5 h-5 text-sky-400"></i> カスタム設定
+                    </h3>
+
+                    <div class="mb-6">
+                        <label class="block text-sm font-medium text-slate-300 mb-2">拡大倍率</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <!-- 1x (Default) -->
+                            <button class="scale-btn bg-sky-600 text-white shadow-lg shadow-sky-900/50 text-sm py-2.5 rounded-lg transition-all font-bold ring-2 ring-sky-400/50" data-scale="1">等倍</button>
+                            <!-- 2x -->
+                            <button class="scale-btn bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm py-2.5 rounded-lg transition-all font-medium" data-scale="2">2倍</button>
+                            <!-- 4x -->
+                            <button class="scale-btn bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm py-2.5 rounded-lg transition-all font-medium" data-scale="4">4倍</button>
+                        </div>
+                    </div>
+
+                    <div class="mb-6">
+                        <div class="flex justify-between mb-2">
+                            <label class="text-sm font-medium text-slate-300">くっきり化</label>
+                            <span id="sharpnessVal" class="text-xs font-mono bg-slate-900 text-sky-400 px-2 py-0.5 rounded">50%</span>
+                        </div>
+                        <input type="range" id="sharpnessRange" min="0" max="100" value="50" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                        <p class="text-[10px] text-slate-400 mt-1.5 flex items-center gap-1">
+                            <i data-lucide="info" class="w-3 h-3 inline"></i> ピンボケを直し、輪郭をハッキリさせます
+                        </p>
+                    </div>
+
+                    <div class="mb-6">
+                        <div class="flex justify-between mb-2">
+                            <label class="text-sm font-medium text-slate-300">質感アップ</label>
+                            <span id="clarityVal" class="text-xs font-mono bg-slate-900 text-sky-400 px-2 py-0.5 rounded">50%</span>
+                        </div>
+                        <input type="range" id="clarityRange" min="0" max="100" value="50" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                        <p class="text-[10px] text-slate-400 mt-1.5 flex items-center gap-1">
+                            <i data-lucide="info" class="w-3 h-3 inline"></i> コントラストを整え、ディテールを復元します
+                        </p>
+                    </div>
+
+                    <div class="mb-6">
+                        <div class="flex justify-between mb-2">
+                            <label class="text-sm font-medium text-slate-300">ノイズ除去</label>
+                            <span id="denoiseVal" class="text-xs font-mono bg-slate-900 text-sky-400 px-2 py-0.5 rounded">50%</span>
+                        </div>
+                        <input type="range" id="denoiseRange" min="0" max="100" value="50" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                        <p class="text-[10px] text-slate-400 mt-1.5 flex items-center gap-1">
+                            <i data-lucide="info" class="w-3 h-3 inline"></i> ザラザラした画質の荒れをなめらかにします
+                        </p>
+                    </div>
+
+                    <button id="processBtn" class="w-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-sky-500/20 transition-all transform active:scale-95 flex items-center justify-center gap-2 group">
+                        <i data-lucide="wand-2" class="w-5 h-5 group-hover:animate-pulse"></i>
+                        <span>高画質化を実行</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Preview / Crop Area -->
+            <div class="flex-grow flex flex-col gap-4 min-h-[500px]">
+                
+                <!-- Main Display Container -->
+                <div class="relative w-full h-full bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 shadow-2xl canvas-container flex items-center justify-center group" id="mainContainer">
+                    
+                    <!-- 1. Comparison View (Default) -->
+                    <div id="comparisonView" class="w-full h-full relative flex items-center justify-center">
+                        <div id="previewPlaceholder" class="text-slate-500 flex flex-col items-center p-6 text-center z-10">
+                            <span class="loading-spinner hidden mb-4">
+                                <div class="relative">
+                                    <div class="w-12 h-12 rounded-full border-4 border-slate-700 border-t-sky-500 animate-spin"></div>
+                                    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-sky-500">
+                                        <i data-lucide="loader" class="w-5 h-5 animate-pulse"></i>
+                                    </div>
+                                </div>
+                            </span>
+                            <div id="statusContainer" class="bg-slate-800/90 backdrop-blur px-6 py-4 rounded-xl border border-slate-700 shadow-xl max-w-sm">
+                                <p id="statusText" class="text-slate-300 font-medium">画像がセットされました。<br>「高画質化」または「トリミング」を行ってください。</p>
+                            </div>
+                        </div>
+
+                        <div id="comparisonWrapper" class="hidden relative w-full h-full select-none">
+                            <canvas id="outputCanvas" class="absolute top-0 left-0 w-full h-full object-contain"></canvas>
+                            <canvas id="originalCanvasDisplay" class="absolute top-0 left-0 w-full h-full object-contain z-10 shadow-[0_0_20px_rgba(0,0,0,0.5)]"></canvas>
+                            <div class="absolute top-4 left-4 bg-black/70 text-white/90 text-xs font-bold px-3 py-1.5 rounded-md backdrop-blur border border-white/10 z-20 pointer-events-none">ORIGINAL</div>
+                            <div class="absolute top-4 right-4 bg-sky-600/90 text-white text-xs font-bold px-3 py-1.5 rounded-md backdrop-blur shadow-lg shadow-sky-900/50 border border-white/10 z-20 pointer-events-none">ENHANCED</div>
+                            <div id="sliderHandle" class="slider-handle left-1/2 group-hover:bg-white transition-colors z-30">
+                                <div class="slider-button group-active:scale-110 transition-transform">
+                                    <i data-lucide="chevrons-left-right" class="w-5 h-5 text-slate-900"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Crop View (Toggled) -->
+                    <div id="cropView" class="hidden absolute top-0 left-0 w-full h-full bg-slate-900 z-40 flex items-start justify-center overflow-auto p-4">
+                        
+                        <!-- Wrapper to fit image exactly -->
+                        <div id="cropImageWrapper" class="crop-container-wrapper mt-4 mb-20">
+                            <!-- Target Image -->
+                            <img id="cropImageTarget" class="max-w-full block select-none shadow-2xl" draggable="false">
+                            
+                            <!-- Crop Box UI -->
+                            <div id="cropBox" class="crop-box" style="display:none;">
+                                <div class="crop-grid"></div>
+                                <!-- Corners -->
+                                <div class="crop-handle handle-nw" data-dir="nw"></div>
+                                <div class="crop-handle handle-ne" data-dir="ne"></div>
+                                <div class="crop-handle handle-sw" data-dir="sw"></div>
+                                <div class="crop-handle handle-se" data-dir="se"></div>
+                                <!-- Edges -->
+                                <div class="crop-handle handle-n" data-dir="n"></div>
+                                <div class="crop-handle handle-s" data-dir="s"></div>
+                                <div class="crop-handle handle-w" data-dir="w"></div>
+                                <div class="crop-handle handle-e" data-dir="e"></div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Action Bar -->
+                <div class="flex flex-col sm:flex-row justify-between items-center bg-slate-800 p-4 rounded-xl border border-slate-700 gap-4">
+                    <div class="text-sm text-slate-400 flex items-center gap-2">
+                        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-500 hidden" id="doneIcon"></i>
+                        <span id="processMessage">準備完了</span>
+                    </div>
+                    <button id="downloadBtn" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 text-white font-bold py-2.5 px-8 rounded-lg transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/20" disabled>
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        画像を保存
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="p-6 text-center text-slate-600 text-xs border-t border-slate-800/50 mt-auto">
+        <p>&copy; 2026 Super Upscaler Pro. All processing is local.</p>
+    </footer>
+
+    <!-- Logic -->
+    <script>
+        // --- Elements ---
+        const uploadZone = document.getElementById('uploadZone');
+        const fileInput = document.getElementById('fileInput');
+        const editorInterface = document.getElementById('editorInterface');
+        const resetBtn = document.getElementById('resetBtn');
+        const processBtn = document.getElementById('processBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const previewPlaceholder = document.getElementById('previewPlaceholder');
+        const comparisonWrapper = document.getElementById('comparisonWrapper');
+        const outputCanvas = document.getElementById('outputCanvas');
+        const originalCanvasDisplay = document.getElementById('originalCanvasDisplay');
+        const sliderHandle = document.getElementById('sliderHandle');
+        const loadingSpinner = document.querySelector('.loading-spinner');
+        const statusContainer = document.getElementById('statusContainer');
+        const statusText = document.getElementById('statusText');
+
+        // Settings
+        const scaleBtns = document.querySelectorAll('.scale-btn');
+        const sharpnessRange = document.getElementById('sharpnessRange');
+        const clarityRange = document.getElementById('clarityRange');
+        const denoiseRange = document.getElementById('denoiseRange');
+        const sharpnessVal = document.getElementById('sharpnessVal');
+        const clarityVal = document.getElementById('clarityVal');
+        const denoiseVal = document.getElementById('denoiseVal');
+
+        // Info
+        const resolutionBadge = document.getElementById('resolutionBadge');
+        const resBefore = document.getElementById('resBefore');
+        const resAfter = document.getElementById('resAfter');
+        const processMessage = document.getElementById('processMessage');
+        const doneIcon = document.getElementById('doneIcon');
+
+        // Crop Elements
+        const startCropBtn = document.getElementById('startCropBtn');
+        const cropActions = document.getElementById('cropActions');
+        const applyCropBtn = document.getElementById('applyCropBtn');
+        const cancelCropBtn = document.getElementById('cancelCropBtn');
+        const comparisonView = document.getElementById('comparisonView');
+        const cropView = document.getElementById('cropView');
+        const cropImageWrapper = document.getElementById('cropImageWrapper');
+        const cropImageTarget = document.getElementById('cropImageTarget');
+        const cropBox = document.getElementById('cropBox');
+
+        // --- State ---
+        let originalImage = null; 
+        let currentScale = 1; // Default to 1x
+        let isProcessing = false;
+        let isCropping = false;
+
+        // Crop Interaction State
+        let cropState = {
+            isDragging: false,
+            mode: null,
+            startX: 0, startY: 0,
+            startRect: { left: 0, top: 0, width: 0, height: 0 }
+        };
+
+        // Initialize Icons
+        window.addEventListener('DOMContentLoaded', () => {
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+            else setTimeout(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); }, 1000);
+        });
+
+        // --- Event Listeners: Main ---
+
+        uploadZone.addEventListener('click', () => fileInput.click());
+        uploadZone.addEventListener('dragover', (e) => { e.preventDefault(); uploadZone.classList.add('border-sky-500', 'bg-slate-800/50', 'scale-[1.02]'); });
+        uploadZone.addEventListener('dragleave', () => { uploadZone.classList.remove('border-sky-500', 'bg-slate-800/50', 'scale-[1.02]'); });
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('border-sky-500', 'bg-slate-800/50', 'scale-[1.02]');
+            if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+        
+        // Manual Reset Logic
+        function resetApp() {
+            // Reset State
+            originalImage = null;
+            currentScale = 1; // Default 1x
+            isProcessing = false;
+            if (isCropping) exitCropMode();
+
+            // Reset UI
+            uploadZone.classList.remove('hidden');
+            editorInterface.classList.add('hidden');
+            editorInterface.classList.remove('flex');
+            resetBtn.classList.add('hidden');
+            
+            // Clear File
+            fileInput.value = '';
+            
+            // Reset Views
+            comparisonWrapper.classList.add('hidden');
+            previewPlaceholder.classList.remove('hidden');
+            doneIcon.classList.add('hidden');
+            downloadBtn.disabled = true;
+            statusText.innerText = "画像がセットされました。\n「高画質化」または「トリミング」を行ってください。";
+            
+            // Reset Info
+            resBefore.innerText = '-';
+            resAfter.innerText = '-';
+            processMessage.innerText = '準備完了';
+            
+            // Reset Buttons
+             scaleBtns.forEach(b => {
+                b.classList.remove('bg-sky-600', 'text-white', 'shadow-lg', 'shadow-sky-900/50', 'ring-2', 'ring-sky-400/50', 'font-bold');
+                b.classList.add('bg-slate-700', 'text-slate-300', 'font-medium');
+                if (b.dataset.scale == "1") { // Default Active
+                     b.classList.remove('bg-slate-700', 'text-slate-300', 'font-medium');
+                     b.classList.add('bg-sky-600', 'text-white', 'shadow-lg', 'shadow-sky-900/50', 'ring-2', 'ring-sky-400/50', 'font-bold');
+                }
+            });
+
+            // Reset Sliders to 50%
+            sharpnessRange.value = 50;
+            sharpnessVal.innerText = "50%";
+            clarityRange.value = 50;
+            clarityVal.innerText = "50%";
+            denoiseRange.value = 50;
+            denoiseVal.innerText = "50%";
+        }
+
+        resetBtn.addEventListener('click', resetApp);
+
+        sharpnessRange.addEventListener('input', (e) => sharpnessVal.innerText = `${e.target.value}%`);
+        clarityRange.addEventListener('input', (e) => clarityVal.innerText = `${e.target.value}%`);
+        denoiseRange.addEventListener('input', (e) => denoiseVal.innerText = `${e.target.value}%`);
+        
+        scaleBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                scaleBtns.forEach(b => {
+                    b.classList.remove('bg-sky-600', 'text-white', 'shadow-lg', 'shadow-sky-900/50', 'ring-2', 'ring-sky-400/50', 'font-bold');
+                    b.classList.add('bg-slate-700', 'text-slate-300', 'font-medium');
+                });
+                btn.classList.remove('bg-slate-700', 'text-slate-300', 'font-medium');
+                btn.classList.add('bg-sky-600', 'text-white', 'shadow-lg', 'shadow-sky-900/50', 'ring-2', 'ring-sky-400/50', 'font-bold');
+                currentScale = parseInt(btn.dataset.scale);
+                updateResolutionInfo();
+            });
+        });
+
+        processBtn.addEventListener('click', () => { if(originalImage && !isProcessing) startProcessing(); });
+        
+        downloadBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.download = `upscaled_x${currentScale}_${Date.now()}.png`;
+            link.href = outputCanvas.toDataURL('image/png', 1.0);
+            link.click();
+        });
+
+        // --- Event Listeners: Crop Tool ---
+
+        startCropBtn.addEventListener('click', enterCropMode);
+        cancelCropBtn.addEventListener('click', exitCropMode);
+        applyCropBtn.addEventListener('click', applyCrop);
+
+        // Crop Mouse/Touch Events
+        cropBox.addEventListener('mousedown', handleCropStart);
+        window.addEventListener('mousemove', handleCropMove);
+        window.addEventListener('mouseup', handleCropEnd);
+
+        cropBox.addEventListener('touchstart', (e) => {
+            handleCropStart(e.touches[0], e.target);
+        }, {passive: false});
+        
+        window.addEventListener('touchmove', (e) => {
+            if(cropState.isDragging) {
+                e.preventDefault();
+                handleCropMove(e.touches[0]);
+            }
+        }, {passive: false});
+        
+        window.addEventListener('touchend', handleCropEnd);
+
+
+        // --- Core Functions ---
+
+        function handleFile(file) {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImage = img;
+                    
+                    uploadZone.classList.add('hidden');
+                    editorInterface.classList.remove('hidden');
+                    editorInterface.classList.add('flex');
+                    resetBtn.classList.remove('hidden');
+                    comparisonWrapper.classList.add('hidden');
+                    previewPlaceholder.classList.remove('hidden');
+                    doneIcon.classList.add('hidden');
+                    downloadBtn.disabled = true;
+                    
+                    analyzeImageQuality(img);
+                    updateResolutionInfo();
+                    setupCanvasDimensions(img.width, img.height);
+                    setSlider(50);
+                    
+                    cropImageTarget.src = img.src;
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // --- Crop Logic Implementation ---
+
+        function enterCropMode() {
+            isCropping = true;
+            comparisonView.classList.add('hidden');
+            cropView.classList.remove('hidden');
+            startCropBtn.classList.add('hidden');
+            cropActions.classList.remove('hidden');
+
+            // Initialize Crop Box (Full Size)
+            requestAnimationFrame(() => {
+                const imgW = cropImageTarget.offsetWidth;
+                const imgH = cropImageTarget.offsetHeight;
+                
+                // 全体に設定
+                updateCropBoxStyle(0, 0, imgW, imgH);
+                cropBox.style.display = 'block';
+            });
+        }
+
+        function exitCropMode() {
+            isCropping = false;
+            comparisonView.classList.remove('hidden');
+            cropView.classList.add('hidden');
+            startCropBtn.classList.remove('hidden');
+            cropActions.classList.add('hidden');
+        }
+
+        function updateCropBoxStyle(l, t, w, h) {
+            cropBox.style.left = `${l}px`;
+            cropBox.style.top = `${t}px`;
+            cropBox.style.width = `${w}px`;
+            cropBox.style.height = `${h}px`;
+        }
+
+        function handleCropStart(e, target = null) {
+            const t = target || e.target;
+            
+            // Determine mode
+            if (t.classList.contains('crop-handle')) {
+                cropState.mode = t.dataset.dir;
+            } else if (t.classList.contains('crop-box') || t.classList.contains('crop-grid')) {
+                cropState.mode = 'move';
+            } else {
+                return;
+            }
+
+            cropState.isDragging = true;
+            cropState.startX = e.clientX;
+            cropState.startY = e.clientY;
+            
+            cropState.startRect = {
+                left: cropBox.offsetLeft,
+                top: cropBox.offsetTop,
+                width: cropBox.offsetWidth,
+                height: cropBox.offsetHeight
+            };
+        }
+
+        function handleCropMove(e) {
+            if (!cropState.isDragging || !isCropping) return;
+
+            const dx = e.clientX - cropState.startX;
+            const dy = e.clientY - cropState.startY;
+
+            const containerW = cropImageTarget.offsetWidth;
+            const containerH = cropImageTarget.offsetHeight;
+
+            let newL = cropState.startRect.left;
+            let newT = cropState.startRect.top;
+            let newW = cropState.startRect.width;
+            let newH = cropState.startRect.height;
+            
+            const minSize = 20;
+
+            switch(cropState.mode) {
+                case 'move':
+                    newL += dx;
+                    newT += dy;
+                    newL = Math.max(0, Math.min(newL, containerW - newW));
+                    newT = Math.max(0, Math.min(newT, containerH - newH));
+                    break;
+                case 'nw':
+                    newL += dx; newT += dy; newW -= dx; newH -= dy;
+                    break;
+                case 'ne':
+                    newT += dy; newW += dx; newH -= dy;
+                    break;
+                case 'sw':
+                    newL += dx; newW -= dx; newH += dy;
+                    break;
+                case 'se':
+                    newW += dx; newH += dy;
+                    break;
+                case 'n':
+                    newT += dy; newH -= dy;
+                    break;
+                case 's':
+                    newH += dy;
+                    break;
+                case 'w':
+                    newL += dx; newW -= dx;
+                    break;
+                case 'e':
+                    newW += dx;
+                    break;
+            }
+
+            if (cropState.mode !== 'move') {
+                if (newW < minSize) { 
+                    newW = minSize; 
+                    if (cropState.mode.includes('w')) newL = cropState.startRect.left + cropState.startRect.width - minSize; 
+                }
+                if (newH < minSize) { 
+                    newH = minSize; 
+                    if (cropState.mode.includes('n')) newT = cropState.startRect.top + cropState.startRect.height - minSize;
+                }
+                
+                if (newL < 0) { newW += newL; newL = 0; }
+                if (newT < 0) { newH += newT; newT = 0; }
+                if (newL + newW > containerW) newW = containerW - newL;
+                if (newT + newH > containerH) newH = containerH - newT;
+            }
+
+            updateCropBoxStyle(newL, newT, newW, newH);
+        }
+
+        function handleCropEnd() {
+            cropState.isDragging = false;
+        }
+
+        function applyCrop() {
+            const l = cropBox.offsetLeft;
+            const t = cropBox.offsetTop;
+            const w = cropBox.offsetWidth;
+            const h = cropBox.offsetHeight;
+
+            const displayedW = cropImageTarget.offsetWidth;
+            const displayedH = cropImageTarget.offsetHeight;
+            const naturalW = cropImageTarget.naturalWidth;
+            const naturalH = cropImageTarget.naturalHeight;
+            
+            if (displayedW === 0 || displayedH === 0) return;
+
+            const scaleX = naturalW / displayedW;
+            const scaleY = naturalH / displayedH;
+
+            const finalX = l * scaleX;
+            const finalY = t * scaleY;
+            const finalW = w * scaleX;
+            const finalH = h * scaleY;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = finalW;
+            canvas.height = finalH;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(originalImage, finalX, finalY, finalW, finalH, 0, 0, finalW, finalH);
+
+            const croppedDataUrl = canvas.toDataURL();
+            const newImg = new Image();
+            newImg.onload = () => {
+                originalImage = newImg;
+                cropImageTarget.src = croppedDataUrl;
+                
+                analyzeImageQuality(newImg);
+                updateResolutionInfo();
+                setupCanvasDimensions(newImg.width, newImg.height);
+                setSlider(50);
+                
+                comparisonWrapper.classList.add('hidden');
+                previewPlaceholder.classList.remove('hidden');
+                statusText.innerText = "切り抜き完了！\n「高画質化を実行」を押してください。";
+                
+                exitCropMode();
+            };
+            newImg.src = croppedDataUrl;
+        }
+
+        // --- Slider Logic ---
+        let isDraggingSlider = false;
+        function setSlider(pct) {
+            pct = Math.max(0, Math.min(100, pct));
+            sliderHandle.style.left = `${pct}%`;
+            originalCanvasDisplay.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+        }
+        sliderHandle.addEventListener('mousedown', () => isDraggingSlider = true);
+        window.addEventListener('mouseup', () => isDraggingSlider = false);
+        window.addEventListener('mousemove', (e) => { if (isDraggingSlider) updateSliderPos(e.clientX); });
+        sliderHandle.addEventListener('touchstart', () => isDraggingSlider = true, {passive: true});
+        window.addEventListener('touchend', () => isDraggingSlider = false);
+        window.addEventListener('touchmove', (e) => { if (isDraggingSlider) updateSliderPos(e.touches[0].clientX); }, {passive: false});
+
+        function updateSliderPos(cX) {
+            const rect = outputCanvas.getBoundingClientRect();
+            let x = cX - rect.left;
+            if (x < 0) x = 0; if (x > rect.width) x = rect.width;
+            setSlider((x / rect.width) * 100);
+        }
+
+        // --- Processing Logic ---
+
+        function setupCanvasDimensions(w, h) {
+            outputCanvas.width = w; outputCanvas.height = h;
+            originalCanvasDisplay.width = w; originalCanvasDisplay.height = h;
+            const ctxOut = outputCanvas.getContext('2d');
+            const ctxOrig = originalCanvasDisplay.getContext('2d');
+            ctxOut.drawImage(originalImage, 0, 0, w, h);
+            ctxOrig.drawImage(originalImage, 0, 0, w, h);
+        }
+
+        async function startProcessing() {
+            isProcessing = true;
+            processBtn.disabled = true;
+            processBtn.classList.add('opacity-50', 'grayscale');
+            loadingSpinner.classList.remove('hidden');
+            statusContainer.classList.add('hidden');
+            
+            await new Promise(r => setTimeout(r, 100));
+
+            try {
+                const targetW = originalImage.width * currentScale;
+                const targetH = originalImage.height * currentScale;
+
+                const tCanv = document.createElement('canvas');
+                tCanv.width = targetW; tCanv.height = targetH;
+                const ctx = tCanv.getContext('2d');
+                ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(originalImage, 0, 0, targetW, targetH);
+
+                const imgData = ctx.getImageData(0, 0, targetW, targetH);
+                
+                const sharp = parseInt(sharpnessRange.value) / 100;
+                const clar = parseInt(clarityRange.value) / 100;
+                const den = parseInt(denoiseRange.value) / 100;
+
+                const procData = applyFilters(imgData, sharp, clar, den, targetW, targetH);
+                
+                ctx.putImageData(procData, 0, 0);
+
+                outputCanvas.width = targetW; outputCanvas.height = targetH;
+                originalCanvasDisplay.width = targetW; originalCanvasDisplay.height = targetH;
+                
+                const cO = outputCanvas.getContext('2d');
+                cO.drawImage(tCanv, 0, 0);
+                
+                const cOrig = originalCanvasDisplay.getContext('2d');
+                cOrig.imageSmoothingEnabled = true; cOrig.imageSmoothingQuality = 'medium';
+                cOrig.drawImage(originalImage, 0, 0, targetW, targetH);
+
+                previewPlaceholder.classList.add('hidden');
+                comparisonWrapper.classList.remove('hidden');
+                downloadBtn.disabled = false;
+                processMessage.innerText = "高画質化完了";
+                doneIcon.classList.remove('hidden');
+
+            } catch (err) {
+                console.error(err);
+                alert("エラー: メモリ不足です。画像を小さくするか倍率を下げてください。");
+            } finally {
+                isProcessing = false;
+                processBtn.disabled = false;
+                processBtn.classList.remove('opacity-50', 'grayscale');
+                loadingSpinner.classList.add('hidden');
+            }
+        }
+
+        function applyFilters(imgData, sharp, clar, den, w, h) {
+            const data = imgData.data;
+            const buff = new Uint8ClampedArray(data);
+            if (sharp<=0 && clar<=0 && den<=0) return imgData;
+
+            let pass1 = buff;
+            if (den > 0) {
+                pass1 = new Uint8ClampedArray(data.length);
+                for (let y=0; y<h; y++) {
+                    for (let x=0; x<w; x++) {
+                        const i = (y*w+x)*4;
+                        let r=0,g=0,b=0,c=0;
+                        for(let ky=-1; ky<=1; ky++){
+                            for(let kx=-1; kx<=1; kx++){
+                                const ny=y+ky, nx=x+kx;
+                                if(nx>=0&&nx<w&&ny>=0&&ny<h){
+                                    const ni=(ny*w+nx)*4;
+                                    r+=buff[ni]; g+=buff[ni+1]; b+=buff[ni+2]; c++;
+                                }
+                            }
+                        }
+                        const str = den * 0.8;
+                        pass1[i]=buff[i]*(1-str)+(r/c)*str;
+                        pass1[i+1]=buff[i+1]*(1-str)+(g/c)*str;
+                        pass1[i+2]=buff[i+2]*(1-str)+(b/c)*str;
+                        pass1[i+3]=buff[i+3];
+                    }
+                }
+            }
+
+            const cf = 1 + (clar * 0.3);
+            const inter = 128 * (1 - cf);
+
+            for (let y=0; y<h; y++) {
+                for (let x=0; x<w; x++) {
+                    const i = (y*w+x)*4;
+                    let r=pass1[i], g=pass1[i+1], b=pass1[i+2];
+
+                    if (sharp > 0) {
+                        const up=((y>0?y-1:y)*w+x)*4;
+                        const dn=((y<h-1?y+1:y)*w+x)*4;
+                        const lf=(y*w+(x>0?x-1:x))*4;
+                        const rt=(y*w+(x<w-1?x+1:x))*4;
+                        const bR=(pass1[up]+pass1[dn]+pass1[lf]+pass1[rt])*0.25;
+                        const bG=(pass1[up+1]+pass1[dn+1]+pass1[lf+1]+pass1[rt+1])*0.25;
+                        const bB=(pass1[up+2]+pass1[dn+2]+pass1[lf+2]+pass1[rt+2])*0.25;
+                        
+                        const lO = 0.299*r + 0.587*g + 0.114*b;
+                        const lB = 0.299*bR + 0.587*bG + 0.114*bB;
+                        const mask = lO - lB;
+                        const str = sharp * 2.5;
+                        r+=mask*str; g+=mask*str; b+=mask*str;
+                    }
+
+                    if (clar > 0) {
+                        r = r*cf + inter; g = g*cf + inter; b = b*cf + inter;
+                        const gr = 0.299*r + 0.587*g + 0.114*b;
+                        const ss = clar * 0.2;
+                        r = r*(1+ss)-gr*ss; g = g*(1+ss)-gr*ss; b = b*(1+ss)-gr*ss;
+                    }
+                    data[i] = r<0?0:r>255?255:r;
+                    data[i+1] = g<0?0:g>255?255:g;
+                    data[i+2] = b<0?0:b>255?255:b;
+                }
+            }
+            return imgData;
+        }
+
+        function analyzeImageQuality(img) {
+            const px = img.width * img.height;
+            resolutionBadge.className = "inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold w-full mb-3 shadow-md transition-all";
+            if (px < 500000) {
+                resolutionBadge.classList.add('bg-blue-600', 'text-white', 'border', 'border-blue-400');
+                resolutionBadge.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4"></i> 解像度: 低 (高画質化に最適！)`;
+            } else if (px < 2000000) {
+                resolutionBadge.classList.add('bg-sky-600', 'text-white');
+                resolutionBadge.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> 解像度: 標準`;
+            } else {
+                resolutionBadge.classList.add('bg-amber-600', 'text-white');
+                resolutionBadge.innerHTML = `<i data-lucide="alert-triangle" class="w-4 h-4"></i> 解像度: 高`;
+            }
+            if(typeof lucide!=='undefined') lucide.createIcons();
+        }
+
+        function updateResolutionInfo() {
+            if(!originalImage) return;
+            resBefore.innerText = `${originalImage.width} x ${originalImage.height}`;
+            resAfter.innerText = `${originalImage.width*currentScale} x ${originalImage.height*currentScale}`;
+        }
+    </script>
+</body>
+</html>
